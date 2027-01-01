@@ -15,8 +15,14 @@ export default function ReceivePanel({ active, initialRoom }: { active: boolean;
   }, [start]);
 
   useEffect(() => {
-    if (initialRoom) join(initialRoom);
-    return reset; // pairs with the join above, including StrictMode's double run
+    if (!initialRoom) return;
+    // Defer by a tick so React StrictMode's simulated unmount cancels cleanly
+    // instead of sending a peer-disconnected to the waiting sender in dev mode.
+    const timer = setTimeout(() => join(initialRoom), 0);
+    return () => {
+      clearTimeout(timer);
+      reset();
+    };
   }, [initialRoom, join, reset]);
 
   const back = () => {

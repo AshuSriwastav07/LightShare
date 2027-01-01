@@ -7,7 +7,10 @@ const server = {
   host: true,
   port: 5173,
   allowedHosts: ['.trycloudflare.com', '.ngrok-free.app'],
-  proxy: { '/ws': { target: 'ws://localhost:8080', ws: true } },
+  proxy: {
+    '/ws': { target: 'ws://localhost:8080', ws: true },
+    '/transfer': { target: 'http://localhost:8080' },
+  },
 };
 
 export default defineConfig({
