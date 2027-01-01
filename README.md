@@ -1,80 +1,202 @@
+<div align="center">
+
+<img src="client/public/icon.svg" width="84" height="84" alt="LightShare logo" />
+
 # LightShare
 
-Send files directly between phones and laptops. Scan a QR code, and bytes travel over WebRTC.
-The server only introduces the two devices; it never sees a file.
+**Fast, private, device-to-device file & text sharing right in your browser.**  
+Scan a QR code (or type a 6-character code) and bytes travel straight over WebRTC — no cloud uploads, no accounts, no file-size limits.
 
-## 1. Run it (Node 20+)
+<p>
+  <img alt="Node.js 20+" src="https://img.shields.io/badge/Node.js-20%2B-17734A?style=for-the-badge&logo=node.js&logoColor=white" />
+  <img alt="React 18" src="https://img.shields.io/badge/React-18-C73A1D?style=for-the-badge&logo=react&logoColor=white" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.9-1F2A1E?style=for-the-badge&logo=typescript&logoColor=white" />
+  <img alt="WebRTC P2P" src="https://img.shields.io/badge/WebRTC-P2P%20Encrypted-F5B301?style=for-the-badge&logo=webrtc&logoColor=1F2A1E" />
+  <img alt="PWA Ready" src="https://img.shields.io/badge/PWA-Installable-F27BA5?style=for-the-badge" />
+</p>
 
-Terminal 1:
+</div>
 
-    cd server
-    npm install
-    npm run dev        # ws://localhost:8080
+---
 
-Terminal 2:
+## Why LightShare?
 
-    cd client
-    npm install
-    npm run dev        # https://localhost:5173, also prints a Network URL
+Most file-sharing tools bounce your files through someone else's server. **LightShare** uses a tiny WebSocket signaling server only to introduce two devices. Once paired, **every single byte flows directly between them** over an encrypted WebRTC DataChannel, verified end-to-end with streaming **SHA-256**.
 
-## 2. Test Phone <-> Laptop and Phone <-> Phone
+```mermaid
+sequenceDiagram
+    participant S as Sender (Laptop / Phone)
+    participant W as Signaling Server (ws)
+    participant R as Receiver (Phone / Laptop)
 
-1. Connect the laptop and phone(s) to the same Wi-Fi, or to one phone's hotspot.
-2. On **every** device open the Network URL, e.g. `https://192.168.1.20:5173`
-   (not `localhost`, or the QR code will point the phone at itself).
-3. Accept the certificate warning (Advanced > Proceed). It is a self-signed development certificate.
-4. Sender: choose files > Create QR code. Receiver: scan with the system camera, or use the Receive tab.
+    S->>W: Create room (6-char code)
+    S-->>R: Show QR code / pairing link
+    R->>W: Join room with code
+    W-->>S: Relay SDP offer / answer & ICE candidates
+    W-->>R: Relay SDP offer / answer & ICE candidates
+    Note over S,R: Direct encrypted WebRTC DataChannel opens
+    S->>R: File bytes / text (chunked + SHA-256 verified)
+    R-->>S: Progress ACKs & verification result
+    Note over W: Server never sees file bytes or text
+```
 
-The laptop must stay on because it runs the server. For Phone <-> Phone, both phones open the laptop's URL.
+---
 
-If it does not connect:
-- Allow Node.js through the laptop firewall (private networks).
-- Guest, college and office Wi-Fi often block device-to-device traffic. Use a hotspot.
-- If a phone refuses the secure WebSocket on the self-signed certificate, use a tunnel:
-  `npx cloudflared tunnel --url https://localhost:5173 --no-tls-verify`
+## Features
 
-**Installing as an app** needs a trusted certificate, so install from the deployed site or a tunnel URL.
+| Category | What's included |
+| --- | --- |
+| **Direct P2P Transfer** | Single ordered reliable `RTCDataChannel` over DTLS-encrypted WebRTC; server never touches your files |
+| **Integrity Checks** | Streaming **SHA-256** via `hash-wasm` on both sender and receiver before marking files **Verified** |
+| **Files & Text / Links** | Multi-file picker, drag-and-drop, **`Ctrl+V` paste** for files/screenshots, and a **Text / Link** mode with one-tap **Copy** & **Open link** |
+| **Instant Pairing** | QR code + ticket-style **6-character code** + native camera scanner (`BarcodeDetector` with ZXing fallback) + **Share** button (`navigator.share`) |
+| **Large-File Safe** | Receiver writes files `> 64 MB` to disk-backed **OPFS** when quota allows, with a clear **pre-transfer storage warning** if space is low |
+| **Live Telemetry** | Real-time **Min / Avg / Max** speed tiles, live speed sparkline, route & RTT badge, and a **1-second CSV transfer log** (`Copy log`, preserved on cancel/error) |
+| **Local History** | **Recent transfers** list stored strictly in `localStorage` on your device (names, sizes, direction, date only) |
+| **Warm Glass UI** | Cream `#FFE4BD` frosted-glass design with Bricolage Grotesque & Figtree fonts, GPU-only animations paused during transfers, and `prefers-reduced-motion` support |
+| **Installable PWA** | Offline-cached shell with an **Install app** button shown when your browser supports installation |
+| **Built-in Diagnostics** | Hidden **`?bench=1`** benchmark mode to test raw DataChannel throughput, file read, SHA-256, and OPFS write speeds |
 
-## 3. Deploy
+---
 
-**Server (Render, Railway or Fly.io)**
-- Root directory: `server`
-- Build: `npm install && npm run build`  Start: `npm start`
-- Environment: `ALLOWED_ORIGINS=https://your-app.vercel.app` (`PORT` is usually set by the host)
-- Health check path: `/health`
-- Keep it to one instance: rooms are held in memory.
-- Free tiers may sleep when idle, which delays the first connection.
+## Quick Start (Local Development)
 
-**Client (Vercel or Netlify)**
-- Root directory: `client`, build `npm run build`, output `dist`
-- Environment: `VITE_SIGNALING_URL=wss://your-server.onrender.com`
-- Redeploy after changing any `VITE_` variable.
+**Requirements:** Node.js `20+` (note: `@zxing/library@0.23.0` emits an engine warning on Node 20, but installs and runs cleanly).
 
-## Speed
+### 1. Start the signaling server
 
-- Files go at the speed of your Wi-Fi. A 5 GHz network, or a 5 GHz hotspot, is much faster than 2.4 GHz.
-- The badge shows **Local network** when no internet data is used.
-- Keep both screens on and the app in front. Phones pause background tabs.
+```bash
+cd server
+npm install
+npm run dev        # listens on ws://0.0.0.0:8080
+```
 
-Engine tuning lives at the top of `client/src/lib/sender.ts`: 4 MB disk reads with read-ahead,
-chunks up to 256 KB, an 8 MB send buffer and a 32 MB receiver window.
+### 2. Start the client app (second terminal)
 
-## Large files and limits
+```bash
+cd client
+npm install
+npm run dev        # https://localhost:5173 + prints a Network URL
+```
 
-- The receiver writes to private on-disk storage (OPFS) when the browser supports it, and needs
-  free space of about twice the file size. Otherwise it holds the file in memory, so very large
-  files can fail on older phones.
-- A dropped connection restarts the transfer; there is no resume yet.
-- Anyone with the code can receive the files until a receiver joins, so share it privately.
+### 3. Pair Laptop ↔ Phone (or Phone ↔ Phone)
 
-## Changes from the original brief
+1. Connect both devices to the **same Wi-Fi network** or a **phone hotspot**.
+2. Open the **Network URL** Vite prints (e.g. `https://192.168.x.x:5173/`) on **every** device — **do not** use `localhost`, or the QR code will point the phone to itself.
+3. Accept the local self-signed certificate warning (**Advanced → Proceed**).
+4. On the sender, pick files (or switch to **Text / Link**) → **Create QR code**.
+5. On the receiver, scan the QR code with the camera or type the 6-character code in the **Receive** tab.
 
-- STUN addresses corrected to `stun.l.google.com:19302`.
-- SHA-256 uses `hash-wasm`, because Web Crypto cannot hash a multi-GB file piece by piece.
-- Larger buffers and chunks than specified.
-- A receiver acknowledgement keeps memory bounded and shows real delivered progress.
+> **Tip:** Installing LightShare as a PWA requires a trusted HTTPS certificate — install from your deployed site or a tunnel URL.
 
-## TURN (optional)
+---
 
-Set `VITE_TURN_URL`, `VITE_TURN_USER`, `VITE_TURN_PASS` for strict networks. These values are visible
-in the browser bundle, so use limited credentials. Relayed traffic uses internet data and is slower.
+## Troubleshooting Connection & Speed
+
+| Issue | What to try |
+| --- | --- |
+| **Phone can't reach the laptop** | Allow Node.js through your firewall on **Private networks** |
+| **Public / college / office Wi-Fi blocks pairing** | These networks often enable AP/client isolation — switch to a **phone hotspot** |
+| **Phone rejects self-signed WebSocket cert** | Use a tunnel: `npx cloudflared tunnel --url https://localhost:5173 --no-tls-verify` |
+| **Slow transfer speed** | Use **5 GHz Wi-Fi / hotspot** instead of 2.4 GHz, keep devices near the router, and keep both screens awake with LightShare in the foreground |
+
+---
+
+## Built-in Benchmark Mode (`?bench=1`)
+
+Append **`?bench=1`** to the app URL (or click **Diagnostics** in the footer) to measure each part of the pipeline separately:
+
+- **(a) Raw DataChannel throughput** — paired in-memory transfer (no disk read, no SHA-256, no OPFS write) with a `16 / 64 / 128 / 256 KB` chunk sweep, `2/0.5`, `4/1`, `8/1 MB` watermarks, ICE candidate types, `sctp.maxMessageSize`, and RTT
+- **(b) File read** — 4 MB slices with 1 read-ahead on any chosen file
+- **(c) SHA-256** — pure in-memory `hash-wasm` throughput
+- **(d) OPFS write** — compares `createWritable()` vs `createSyncAccessHandle()` in a Web Worker
+
+Tap **Copy results** on each device to export the JSON report.
+
+---
+
+## Project Structure
+
+```text
+lightshare/
+├── server/
+│   └── src/
+│       └── index.ts              # WebSocket signaling & room pairing (no file bytes)
+└── client/
+    ├── vite.config.ts            # Dev proxy (/ws), basic SSL, PWA manifest & Workbox
+    ├── public/                   # App icons (SVG + PNG + apple-touch-icon)
+    └── src/
+        ├── App.tsx               # Layout, warm backdrop, sliding tabs, install prompt
+        ├── index.css             # Warm glass tokens, animations, reduced-motion rules
+        ├── main.tsx              # Variable fonts & service worker registration
+        ├── hooks/
+        │   └── useTransfer.ts    # Session lifecycle & cancel-preserves-log state
+        ├── components/
+        │   ├── SendPanel.tsx     # Files / Text mode, Ctrl+V paste, QR ticket, Share
+        │   ├── ReceivePanel.tsx  # Camera scanner & code input wrapper
+        │   ├── QrScanner.tsx     # BarcodeDetector + lazy ZXing QR decoder
+        │   ├── CodeInput.tsx     # 6-character code entry boxes
+        │   ├── Stepper.tsx       # 4-stage progress bar with travelling parcels
+        │   ├── TransferView.tsx  # Min/Avg/Max stats, sparkline, Copy log, text view
+        │   ├── InfoSections.tsx  # How it works, local history, tips/FAQ, footer
+        │   └── BenchPanel.tsx    # ?bench=1 diagnostic UI
+        └── lib/
+            ├── session.ts        # WebRTC peer setup, stats polling, 1s CSV logger
+            ├── sender.ts         # Read-ahead chunked sender + backpressure
+            ├── receiver.ts       # Ordered receiver, SHA-256 verification, ACKs
+            ├── storage.ts        # OPFS (> 64 MB) / memory sink + quota warning
+            ├── progress.ts       # Throttled UI snapshots, rolling Min/Max, sparkline
+            ├── fileStyle.ts      # File-type color & icon mapping
+            ├── bench.ts          # Benchmark runners (raw DC, read, hash, OPFS)
+            ├── room.ts           # Unbiased 6-char room ID generator & parser
+            ├── format.ts         # Byte & ETA formatters
+            ├── download.ts       # Browser download trigger
+            └── types.ts          # Shared TypeScript interfaces
+```
+
+---
+
+## Transfer Engine Tuning
+
+Current defaults live in `client/src/lib/`:
+
+- **Chunk size:** `Math.min(pc.sctp.maxMessageSize || 65536, 256 KB)` (`session.ts`)
+- **Sender reads:** `4 MB` slab with 1 read-ahead (`sender.ts`)
+- **Send backpressure:** `8 MB` high-water / `1 MB` low-water + `100 ms` fallback wakeup timer + `32 MB` unacknowledged window (`sender.ts`)
+- **Receiver ACKs:** every `1 MB` (`receiver.ts`)
+- **Storage:** OPFS `createWritable()` with `8 MB` flush batches for files `> 64 MB` (`storage.ts`); files `<= 64 MB` stay in memory
+
+---
+
+## Deployment
+
+### Server (Render, Railway, or Fly.io)
+- **Root directory:** `server`
+- **Build command:** `npm install && npm run build`
+- **Start command:** `npm start`
+- **Health check:** `/health`
+- **Environment variables:**
+  - `ALLOWED_ORIGINS=https://your-app.vercel.app` *(comma-separated; leave empty only in local dev)*
+  - `PORT` *(usually set automatically by the host)*
+- Keep to **one instance** — pairing rooms are held in memory.
+
+### Client (Vercel or Netlify)
+- **Root directory:** `client`
+- **Build command:** `npm run build`
+- **Output directory:** `dist`
+- **Environment variables:**
+  - `VITE_SIGNALING_URL=wss://your-server.onrender.com`
+- Redeploy after changing any `VITE_*` variable.
+
+### Optional TURN Server (for strict NATs / firewalls)
+Set `VITE_TURN_URL`, `VITE_TURN_USER`, and `VITE_TURN_PASS` in your client build environment.
+> **Security note:** `VITE_*` variables are bundled into public client JavaScript — always use short-lived or bandwidth-limited TURN credentials. Relayed traffic uses internet data and is slower than direct LAN transfers.
+
+---
+
+## Known Limits
+
+- Receiver OPFS storage typically needs free space of roughly **twice the file size**; otherwise the receiver warns you and falls back to memory.
+- Dropping the connection restarts the transfer (no resume yet).
+- Anyone with the 6-character code can join before a receiver pairs, so share pairing links/codes privately.
+- Backgrounded phone tabs may be throttled or suspended by the OS — keep LightShare visible while transferring.
